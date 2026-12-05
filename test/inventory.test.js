@@ -72,3 +72,42 @@ test('cancelling a pending order restores its stock exactly once', function () {
   assert.equal(orders.cancel(db, 1001, 'duplicate cancellation').ok, false);
   assert.equal(db.products[0].stock, 5);
 });
+
+test('DRY-001 and SPC-001 allow buying exactly their remaining sellable unit', function () {
+  var products = [
+    { id: 6, sku: 'DRY-001', name: 'A2 Gir Cow Ghee 500ml', stock: 1, reserved: 0 },
+    { id: 11, sku: 'SPC-001', name: 'Byadgi Kashmiri Chilli Powder 500g', stock: 4, reserved: 3 }
+  ];
+
+  assert.equal(inventory.getSellableStock(products[0]), 1);
+  assert.equal(inventory.getSellableStock(products[1]), 1);
+  assert.deepEqual(inventory.check(products, [{ id: 6, qty: 1 }, { id: 11, qty: 1 }]), { ok: true });
+  assert.equal(inventory.check(products, [{ id: 6, qty: 2 }]).ok, false);
+  assert.equal(inventory.check(products, [{ id: 11, qty: 2 }]).ok, false);
+});
+
+test('pending order #1007 restores each routed line item to stock when cancelled', function () {
+  var itemGhee = { id: 6, sku: 'DRY-001', name: 'A2 Gir Cow Ghee 500ml', hsn: '0405', price: 450, qty: 2 };
+  var itemOil = { id: 4, sku: 'OIL-001', name: 'Cold-Pressed Sunflower Oil 1L', hsn: '1512', price: 190, qty: 2 };
+  var db = {
+    products: [
+      { id: 6, sku: 'DRY-001', name: 'A2 Gir Cow Ghee 500ml', stock: 3, reserved: 0 },
+      { id: 4, sku: 'OIL-001', name: 'Cold-Pressed Sunflower Oil 1L', stock: 8, reserved: 4 }
+    ],
+    orders: [{ id: 1007, status: 'pending', paymentMode: 'cash', items: [itemGhee, itemOil], total: 1280 }]
+  };
+
+  inventory.reserve(db.products, db.orders[0].items);
+  assert.deepEqual(db.products.map(function (p) { return { stock: p.stock, reserved: p.reserved }; }), [
+    { stock: 1, reserved: 0 },
+    { stock: 6, reserved: 4 }
+  ]);
+  assert.equal(orders.cancel(db, 1007, 'test cancellation').ok, true);
+  assert.deepEqual(db.products.map(function (p) { return { stock: p.stock, reserved: p.reserved }; }), [
+    { stock: 3, reserved: 0 },
+    { stock: 8, reserved: 4 }
+  ]);
+  assert.equal(orders.cancel(db, 1007, 'duplicate cancellation').ok, false);
+  assert.equal(db.products[0].stock, 3);
+  assert.equal(db.products[1].stock, 8);
+});
