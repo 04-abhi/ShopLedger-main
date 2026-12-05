@@ -1,0 +1,2 @@
+# .
+ShopLedger app for GOG
